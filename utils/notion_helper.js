@@ -10,6 +10,8 @@ const notion = new Client({
 });
 
 const SUBSCRIPTIONS_DATASOURCE_ID = '298646e6-5266-80ce-9e1e-000bdcd5beb7';
+const ALLOWANCES_DATASOURCE_ID = 'ff6a6a8e-c4c1-4185-acd9-a1037d0665dc';
+const TAXES_DATASOURCE_ID = 'df1c23e7-8b7b-4e19-8c0f-d694b2cc9054';
 const INSURANCE_DATASOURCE_ID = '277646e6-5266-8069-8c40-000ba36ddb1f';
 const EXPENSES_DATASOURCE_ID = '298646e6-5266-80b2-9486-000b83774804';
 const WEEKLY_REVIEW_DATASOURCE_ID = '29144777-74cf-4496-aae0-de1c94eaa3f8';
@@ -66,15 +68,6 @@ export const createNewExpense = async (newExpense) => {
   }
 };
 
-// Map a subscription name to its expense category.
-// "Parents" (and anything parent-related) gets its own category so the
-// Google Sheet sync writes it to the Parents row, not Subscription.
-const getCategoryForSubscription = (name) => {
-  const lower = (name || '').toLowerCase();
-  if (lower.includes('parent')) return 'Parents';
-  return 'Subscription';
-};
-
 export const updateMonthlyExpensesWithSubscriptions = async () => {
   try {
     const subscriptions = await getSubscriptions('Monthly');
@@ -91,10 +84,146 @@ export const updateMonthlyExpensesWithSubscriptions = async () => {
         description: name,
         amount: subscriptionProperties['Amount'].number,
         overrideDate: subscriptionDate,
-        category: getCategoryForSubscription(name),
+        category: 'Subscription',
       };
 
       await createNewExpense(newExpense);
+    }
+  } catch (error) {
+    console.error('An error occurred:', error.message);
+  }
+};
+
+export const getAllowances = async (frequency) => {
+  const { results } = await notion.dataSources.query({
+    data_source_id: ALLOWANCES_DATASOURCE_ID,
+    filter: {
+      property: 'Frequency',
+      select: {
+        equals: frequency,
+      },
+    },
+  });
+
+  return results;
+};
+
+export const updateMonthlyExpensesWithAllowances = async () => {
+  try {
+    const allowances = await getAllowances('Monthly');
+
+    for (const allowance of allowances) {
+      const allowanceProperties = allowance.properties;
+
+      const allowanceDate = getSubscriptionDateForThisMonth(
+        allowanceProperties['Start Date'].date.start,
+      );
+
+      const name = allowanceProperties['Name'].title[0].plain_text;
+      const category = allowanceProperties['Category']?.select?.name || 'Parents';
+      const newExpense = {
+        description: name,
+        amount: allowanceProperties['Amount'].number,
+        overrideDate: allowanceDate,
+        category,
+      };
+
+      await createNewExpense(newExpense);
+    }
+  } catch (error) {
+    console.error('An error occurred:', error.message);
+  }
+};
+
+export const getTaxes = async (frequency) => {
+  const { results } = await notion.dataSources.query({
+    data_source_id: TAXES_DATASOURCE_ID,
+    filter: {
+      property: 'Frequency',
+      select: {
+        equals: frequency,
+      },
+    },
+  });
+
+  return results;
+};
+
+// Helper: list months between two dates inclusive, as 'YYYY-MM' strings
+const listMonths = (startISO, endISO) => {
+  const months = [];
+  const start = new Date(startISO);
+  const end = new Date(endISO);
+  const cur = new Date(start.getFullYear(), start.getMonth(), 1);
+  const last = new Date(end.getFullYear(), end.getMonth(), 1);
+  while (cur <= last) {
+    months.push(`${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, '0')}`);
+    cur.setMonth(cur.getMonth() + 1);
+  }
+  return months;
+};
+
+// Check if an expense with this description already exists in the target month
+const expenseExistsForMonth = async (description, yearMonth) => {
+  const { results } = await notion.dataSources.query({
+    data_source_id: EXPENSES_DATASOURCE_ID,
+    filter: {
+      and: [
+        { property: 'Description', title: { equals: description } },
+        {
+          property: 'Date of Expense',
+          date: { on_or_after: `${yearMonth}-01` },
+        },
+        {
+          property: 'Date of Expense',
+          date: { before: `${yearMonth}-01T00:00:00` },
+        },
+      ],
+    },
+    page_size: 5,
+  });
+  return results.length > 0;
+};
+
+// Book monthly tax installments. For each active tax (Frequency=Monthly) whose
+// period has started, create an expense for every month in [start, today] that
+// doesn't already have one (idempotent backfill), split evenly across months.
+export const updateMonthlyExpensesWithTaxes = async () => {
+  try {
+    const taxes = await getTaxes('Monthly');
+
+    const today = new Date();
+    const todayYM = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+
+    for (const tax of taxes) {
+      const p = tax.properties;
+      const name = p['Name'].title[0].plain_text;
+      const total = p['Total Amount'].number;
+      const startISO = p['Start Date'].date?.start;
+      const endISO = p['End Date'].date?.start;
+      const category = p['Category']?.select?.name || 'Tax';
+
+      if (!startISO || !endISO || !total) {
+        console.error(`[TAXES] Missing fields for ${name}, skipping`);
+        continue;
+      }
+
+      const months = listMonths(startISO, endISO);
+      const perMonth = Math.round((total / months.length) * 100) / 100;
+
+      // Only book months up to and including the current month
+      for (const ym of months) {
+        if (ym > todayYM) break;
+        const exists = await expenseExistsForMonth(name, ym);
+        if (exists) continue;
+        await createNewExpense({
+          description: name,
+          amount: perMonth,
+          overrideDate: `${ym}-01`,
+          category,
+        });
+        console.log(`[TAXES] Booked ${name} ${perMonth} for ${ym}`);
+      }
     }
   } catch (error) {
     console.error('An error occurred:', error.message);
@@ -292,12 +421,11 @@ export const updateMonthlyExpensesWithYearlySubscriptions = async () => {
         subscriptionPropertyDate,
       );
 
-      const name = subscriptionProperties['Name'].title[0].plain_text;
       const newExpense = {
-        description: name,
+        description: subscriptionProperties['Name'].title[0].plain_text,
         amount: subscriptionProperties['Amount'].number,
         overrideDate: subscriptionDate,
-        category: getCategoryForSubscription(name),
+        category: 'Subscription',
       };
 
       await createNewExpense(newExpense);

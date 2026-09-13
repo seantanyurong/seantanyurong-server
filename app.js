@@ -10,6 +10,8 @@ import { fileURLToPath } from 'url';
 import {
   updateMonthlyExpensesWithSubscriptions,
   updateMonthlyExpensesWithYearlySubscriptions,
+  updateMonthlyExpensesWithAllowances,
+  updateMonthlyExpensesWithTaxes,
   updateMonthlyExpensesWithInsurance,
   updateMonthlyExpensesWithYearlyInsurance,
   createWeeklyReview,
@@ -35,11 +37,13 @@ app.use(express.static(path.join(__dirname, 'public')));
 app.use('/', indexRouter);
 
 cron.schedule(
-  '0 0 2 * *',
+  '0 0 1 * *',
   () => {
-    console.log('[CRON] Adding subscriptions & insurance to monthly expenses');
+    console.log('[CRON] Adding subscriptions, allowances, taxes & insurance to monthly expenses');
     updateMonthlyExpensesWithSubscriptions();
     updateMonthlyExpensesWithYearlySubscriptions();
+    updateMonthlyExpensesWithAllowances();
+    updateMonthlyExpensesWithTaxes();
     updateMonthlyExpensesWithInsurance();
     updateMonthlyExpensesWithYearlyInsurance();
   },
