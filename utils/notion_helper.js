@@ -187,7 +187,7 @@ const expenseExistsForMonth = async (description, yearMonth) => {
 
 // Book monthly tax installments. For each active tax (Frequency=Monthly) whose
 // period has started, create an expense for every month in [start, today] that
-// doesn't already have one (idempotent backfill), split evenly across months.
+// doesn't already have one (idempotent backfill), at Monthly Amount each month.
 export const updateMonthlyExpensesWithTaxes = async () => {
   try {
     const taxes = await getTaxes('Monthly');
@@ -198,18 +198,17 @@ export const updateMonthlyExpensesWithTaxes = async () => {
     for (const tax of taxes) {
       const p = tax.properties;
       const name = p['Name'].title[0].plain_text;
-      const total = p['Total Amount'].number;
+      const monthlyAmount = p['Monthly Amount'].number;
       const startISO = p['Start Date'].date?.start;
       const endISO = p['End Date'].date?.start;
       const category = p['Category']?.select?.name || 'Tax';
 
-      if (!startISO || !endISO || !total) {
+      if (!startISO || !endISO || !monthlyAmount) {
         console.error(`[TAXES] Missing fields for ${name}, skipping`);
         continue;
       }
 
       const months = listMonths(startISO, endISO);
-      const perMonth = Math.round((total / months.length) * 100) / 100;
 
       // Only book months up to and including the current month
       for (const ym of months) {
@@ -218,11 +217,11 @@ export const updateMonthlyExpensesWithTaxes = async () => {
         if (exists) continue;
         await createNewExpense({
           description: name,
-          amount: perMonth,
+          amount: monthlyAmount,
           overrideDate: `${ym}-01`,
           category,
         });
-        console.log(`[TAXES] Booked ${name} ${perMonth} for ${ym}`);
+        console.log(`[TAXES] Booked ${name} ${monthlyAmount} for ${ym}`);
       }
     }
   } catch (error) {
