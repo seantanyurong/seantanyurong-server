@@ -165,6 +165,8 @@ const listMonths = (startISO, endISO) => {
 
 // Check if an expense with this description already exists in the target month
 const expenseExistsForMonth = async (description, yearMonth) => {
+  const [y, m] = yearMonth.split('-').map(Number);
+  const next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
   const { results } = await notion.dataSources.query({
     data_source_id: EXPENSES_DATASOURCE_ID,
     filter: {
@@ -176,7 +178,7 @@ const expenseExistsForMonth = async (description, yearMonth) => {
         },
         {
           property: 'Date of Expense',
-          date: { before: `${yearMonth}-01T00:00:00` },
+          date: { before: `${next}-01` },
         },
       ],
     },
