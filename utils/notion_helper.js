@@ -355,54 +355,6 @@ export const createWeeklyReview = async () => {
   }
 };
 
-export const createDailyTimeTrackerPages = async () => {
-  const pages = [
-    { title: 'constructor', project: 'Work' },
-    { title: 'jobless club', project: 'Jobless Club' },
-    { title: 'studying', project: 'Studying' },
-  ];
-
-  // Adding 8 hours for UTC+8
-  const today = new Date(Date.now() + 8 * 60 * 60 * 1000)
-    .toISOString()
-    .split('T')[0];
-  try {
-    for (const page of pages) {
-      await notion.pages.create({
-        parent: {
-          data_source_id: TIME_TRACKER_DATASOURCE_ID,
-        },
-        properties: {
-          Name: {
-            title: [
-              {
-                text: {
-                  content: page.title,
-                },
-              },
-            ],
-          },
-          Project: {
-            select: {
-              name: page.project,
-            },
-          },
-          Date: {
-            date: {
-              start: today,
-            },
-          },
-          Duration: {
-            number: 0,
-          },
-        },
-      });
-    }
-  } catch (error) {
-    console.error('An error occurred:', error.message);
-  }
-};
-
 export const updateMonthlyExpensesWithYearlySubscriptions = async () => {
   try {
     const subscriptions = await getSubscriptions('Yearly');

@@ -15,7 +15,6 @@ import {
   updateMonthlyExpensesWithInsurance,
   updateMonthlyExpensesWithYearlyInsurance,
   createWeeklyReview,
-  createDailyTimeTrackerPages,
 } from './utils/notion_helper.js';
 import { syncExpensesToSheet } from './utils/sheets_sync.js';
 
@@ -76,16 +75,6 @@ cron.schedule(
   },
 );
 
-cron.schedule(
-  '0 1 * * 1-5',
-  () => {
-    console.log('[CRON] Creating daily time tracker pages');
-    createDailyTimeTrackerPages();
-  },
-  {
-    timezone: 'Asia/Singapore',
-  },
-);
 
 // Manual sync trigger: GET /sync-expenses?year=2026&month=8
 app.get('/sync-expenses', async (req, res) => {
