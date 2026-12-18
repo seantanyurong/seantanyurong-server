@@ -37,14 +37,24 @@ app.use('/', indexRouter);
 
 cron.schedule(
   '0 0 1 * *',
-  () => {
+  async () => {
     console.log('[CRON] Adding subscriptions, allowances, taxes & insurance to monthly expenses');
-    updateMonthlyExpensesWithSubscriptions();
-    updateMonthlyExpensesWithYearlySubscriptions();
-    updateMonthlyExpensesWithAllowances();
-    updateMonthlyExpensesWithTaxes();
-    updateMonthlyExpensesWithInsurance();
-    updateMonthlyExpensesWithYearlyInsurance();
+    const results = await Promise.allSettled([
+      updateMonthlyExpensesWithSubscriptions(),
+      updateMonthlyExpensesWithYearlySubscriptions(),
+      updateMonthlyExpensesWithAllowances(),
+      updateMonthlyExpensesWithTaxes(),
+      updateMonthlyExpensesWithInsurance(),
+      updateMonthlyExpensesWithYearlyInsurance(),
+    ]);
+    for (const [i, r] of results.entries()) {
+      const label = ['Subscriptions','YearlySubs','Allowances','Taxes','Insurance','YearlyInsurance'][i];
+      if (r.status === 'rejected') {
+        console.error(`[CRON] ${label} failed:`, r.reason?.message ?? r.reason);
+      } else {
+        console.log(`[CRON] ${label} OK`);
+      }
+    }
   },
   {
     timezone: 'Asia/Singapore',
