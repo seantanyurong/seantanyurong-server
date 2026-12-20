@@ -15,6 +15,7 @@ jobs:
         PRIVATE_KEY: ${{ secrets.DROPLET_PRIVATE_KEY }}
         HOST: ${{ secrets.DROPLET_HOST }}
         USER: ${{ secrets.DROPLET_USER }}
+        HERMES_AUTH_JSON: ${{ secrets.HERMES_AUTH_JSON }}
       run: |
         echo "Deploying to Droplet..."
         echo "$PRIVATE_KEY" > github-deploy.pem && chmod 600 github-deploy.pem
@@ -30,3 +31,12 @@ jobs:
         echo "Starting/restarting application..."
         sudo systemctl restart seantanyurong-server.service
         '
+        echo "Refreshing Hermes auth..."
+        printf '%s' "$HERMES_AUTH_JSON" | ssh -o StrictHostKeyChecking=no -i github-deploy.pem ${USER}@${HOST} '
+          cat > /tmp/auth.json.b64
+          mkdir -p ~/.hermes
+          base64 -d < /tmp/auth.json.b64 > ~/.hermes/auth.json
+          rm -f /tmp/auth.json.b64
+          echo "Auth written OK"
+        '
+        ssh -o StrictHostKeyChecking=no -i github-deploy.pem ${USER}@${HOST} 'hermes auth status nous 2>&1 | head -3'
